@@ -7,7 +7,6 @@ import { Recipes } from './components/Recipes';
 import { Analytics } from './components/Analytics';
 import { ProfileSettings } from './components/ProfileSettings';
 import { LandingAuth } from './components/LandingAuth';
-import { CoOpHousehold } from './components/CoOpHousehold';
 import { EnterpriseScreen } from './components/EnterpriseScreens';
 import { EcoImpact } from './components/EcoImpact';
 
@@ -50,13 +49,6 @@ const sidebarCategories: SidebarCategory[] = [
     screens: [
       { id: "eco-tracker", name: "Eco & Carbon Tracker", icon: "🍏" },
       { id: "eco-waste", name: "Bio-waste Optimizer", icon: "🪱" }
-    ]
-  },
-  {
-    title: "Community",
-    icon: "🏘️",
-    screens: [
-      { id: "household", name: "Co-Op Household", icon: "🏠" }
     ]
   },
   {
@@ -366,8 +358,6 @@ function App() {
         return <Analytics inventory={inventory} />;
       case 'eco-tracker':
         return <EcoImpact />;
-      case 'household':
-        return <CoOpHousehold />;
       case 'settings':
         return (
           <ProfileSettings 

@@ -99,13 +99,6 @@ export interface AnalyticsReport {
   wasteSummary?: WasteSummary;
 }
 
-export interface Household {
-  code: string;
-  members: string[];
-  logs: Array<{ member: string; action: string; item: string; timestamp: string }>;
-  chores: Array<{ id: string; task: string; assignee: string; done: boolean }>;
-}
-
 export interface Donation {
   _id: string;
   donor: string;

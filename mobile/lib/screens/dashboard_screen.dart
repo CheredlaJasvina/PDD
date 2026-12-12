@@ -8,6 +8,7 @@ class DashboardScreen extends StatefulWidget {
   final Function(String, String) onUpdateState;
   final Function(String, {String? status}) onNavigate;
   final String backendUrl;
+  final String authToken;
 
   const DashboardScreen({
     super.key,
@@ -16,6 +17,7 @@ class DashboardScreen extends StatefulWidget {
     required this.onUpdateState,
     required this.onNavigate,
     required this.backendUrl,
+    required this.authToken,
   });
 
   @override
@@ -35,8 +37,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _fetchWaste() async {
     try {
       final email = widget.preferences['email'] as String? ?? '';
+      final h = <String, String>{'x-user-email': email};
+      if (widget.authToken.isNotEmpty) {
+        h['Authorization'] = 'Bearer ${widget.authToken}';
+      }
       final res = await http.get(Uri.parse('${widget.backendUrl}/waste-summary'),
-          headers: {'x-user-email': email}).timeout(const Duration(seconds: 6));
+          headers: h).timeout(const Duration(seconds: 45));
       final d = jsonDecode(res.body) as Map<String, dynamic>;
       if (d['success'] == true && mounted) setState(() => _waste = d);
     } catch (_) {}
@@ -178,18 +184,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
           onTap: () => widget.onNavigate('analytics'),
           child: Container(
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.02),
+              color: const Color(0xFF13151B),
               borderRadius: BorderRadius.circular(16),
               border: Border(
                 left: const BorderSide(color: Color(0xFFFF1744), width: 4),
-                top: BorderSide(color: Colors.white.withOpacity(0.06)),
-                right: BorderSide(color: Colors.white.withOpacity(0.06)),
-                bottom: BorderSide(color: Colors.white.withOpacity(0.06)),
+                top: BorderSide(color: Colors.white.withOpacity(0.10)),
+                right: BorderSide(color: Colors.white.withOpacity(0.10)),
+                bottom: BorderSide(color: Colors.white.withOpacity(0.10)),
               ),
             ),
             padding: const EdgeInsets.all(16),
             margin: const EdgeInsets.only(bottom: 20),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child: _waste == null
+              ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('🗑️ Waste Report This Week',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  const SizedBox(height: 16),
+                  Row(mainAxisAlignment: MainAxisAlignment.center, children: const [
+                    SizedBox(width: 18, height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFFF1744))),
+                    SizedBox(width: 10),
+                    Text('Loading waste data…', style: TextStyle(color: Colors.grey, fontSize: 12)),
+                  ]),
+                  const SizedBox(height: 16),
+                ])
+              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('🗑️ Waste Report This Week', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
               const SizedBox(height: 12),
               Row(children: [
@@ -315,15 +334,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.02), borderRadius: BorderRadius.circular(12),
-        border: Border(left: BorderSide(color: color, width: 3),
-          top: BorderSide(color: Colors.white.withOpacity(0.05)),
-          right: BorderSide(color: Colors.white.withOpacity(0.05)),
-          bottom: BorderSide(color: Colors.white.withOpacity(0.05)),
+        color: const Color(0xFF13151B),
+        borderRadius: BorderRadius.circular(12),
+        border: Border(
+          left: BorderSide(color: color, width: 3),
+          top: BorderSide(color: color.withOpacity(0.15)),
+          right: BorderSide(color: color.withOpacity(0.15)),
+          bottom: BorderSide(color: color.withOpacity(0.15)),
         ),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.grey)),
+        Text(label, style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: color.withOpacity(0.7))),
         const SizedBox(height: 6),
         Text('$count', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: color)),
         const SizedBox(height: 2),
@@ -359,17 +380,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: Colors.white.withOpacity(0.02), borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.white.withOpacity(0.05))),
+      decoration: BoxDecoration(color: const Color(0xFF13151B), borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.white.withOpacity(0.08))),
       child: Column(children: [
         Row(children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: Image.network(item['imageUrl'] as String? ?? '',
               width: 48, height: 48, fit: BoxFit.cover,
+              loadingBuilder: (context, child, loadingProgress) {
+                if (loadingProgress == null) return child;
+                return Container(
+                  width: 48, height: 48,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E2028),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Center(
+                    child: SizedBox(width: 18, height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF00E676)),
+                    ),
+                  ),
+                );
+              },
               errorBuilder: (_, __, ___) => Container(
                 width: 48, height: 48,
-                decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(8)),
+                decoration: BoxDecoration(color: const Color(0xFF1E2028), borderRadius: BorderRadius.circular(8)),
                 child: const Icon(Icons.fastfood, color: Color(0xFF00E676)),
               ),
             ),
@@ -415,8 +451,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: Colors.white.withOpacity(0.02), borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.white.withOpacity(0.05))),
+      decoration: BoxDecoration(color: const Color(0xFF13151B), borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.white.withOpacity(0.08))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('Weekly Scan Summary', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
         const SizedBox(height: 12),

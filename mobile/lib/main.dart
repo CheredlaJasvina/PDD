@@ -51,7 +51,7 @@ class MainNavigationScreen extends StatefulWidget {
 }
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
-  String _activeRoute = "dashboard"; // dashboard, scanner, inventory, recipes, eco, household, community, settings
+  String _activeRoute = "dashboard"; // dashboard, scanner, inventory, recipes, eco, settings
   String _pantryStatusFilter = "all";
   Map<String, dynamic>? _loggedInUser;
   String _backendUrl = "https://pdd-9fqv.onrender.com/api"; // Default Render deployment endpoint
@@ -78,8 +78,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       "screens": [
         {"id": "recipes", "name": "Dish Suggestion Hub", "icon": "🥣"},
         {"id": "recipes-portions", "name": "Cooking Portion Scaler", "icon": "⚖️"},
-        {"id": "recipes-leftovers", "name": "Leftovers Re-purposer", "icon": "♻️"},
-        {"id": "recipes-spice", "name": "Spice Customizer", "icon": "🌶️"}
+        {"id": "recipes-leftovers", "name": "Leftovers Re-purposer", "icon": "♻️"}
       ]
     },
     {
@@ -311,10 +310,23 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   Future<void> _addManualItem(Map<String, dynamic> data) async {
     try {
+      // Normalise the payload to match the web contract:
+      //  - spiceLevel must be a NUMBER (web sends 0/3/6/9). A string like "low"
+      //    becomes NaN under Number() and Mongoose throws a CastError 500 on
+      //    the connected backend, breaking manual entry entirely.
+      //  - dietaryPreferences should be sent (the web includes the user's prefs).
+      final body = Map<String, dynamic>.from(data);
+      final sp = body["spiceLevel"];
+      if (sp is String) {
+        body["spiceLevel"] =
+            const {"none": 0, "low": 3, "medium": 6, "high": 9}[sp] ?? 0;
+      }
+      body.putIfAbsent(
+          "dietaryPreferences", () => _loggedInUser?["dietaryPreferences"] ?? []);
       final res = await http.post(
         Uri.parse("$_backendUrl/manual"),
         headers: _getHeaders(),
-        body: jsonEncode(data)
+        body: jsonEncode(body),
       );
       if (res.statusCode == 200) {
         _fetchInventory();
@@ -438,6 +450,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           onUpdateState: _updateItemStatus,
           onNavigate: navigate,
           backendUrl: _backendUrl,
+          authToken: _authToken ?? "",
         );
 
       // ── Scanner (existing rich scanner – kept from main.dart) ────────────
@@ -447,6 +460,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           onAddManual: _addManualItem,
           backendUrl: _backendUrl,
           email: email,
+          authToken: _authToken ?? "",
         );
 
       // ── Inventory (existing rich inventory screen – kept from main.dart) ─
@@ -466,6 +480,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           onUpdatePreferences: _updatePreferences,
           backendUrl: _backendUrl,
           inventory: _inventory,
+          authToken: _authToken ?? "",
         );
 
       // ── Analytics (new version with donut chart + calendar) ──────────────
@@ -473,6 +488,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         return analytics_screen.AnalyticsScreen(
           backendUrl: _backendUrl,
           email: email,
+          authToken: _authToken ?? "",
           inventory: _inventory,
         );
 
@@ -481,13 +497,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         return eco_screen.EcoImpactScreen(
           backendUrl: _backendUrl,
           email: email,
-        );
-
-      // ── Co-op Household (existing screen – kept) ─────────────────────────
-      case "household":
-        return CoOpHouseholdScreen(
-          backendUrl: _backendUrl,
-          userName: _loggedInUser!["name"] as String? ?? "User",
+          authToken: _authToken ?? "",
         );
 
       // ── Profile / Settings (new full-featured version) ───────────────────
@@ -511,6 +521,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           onThemeChange: (t) => _updatePreferences({"theme": t}),
           onUpdateState: _updateItemStatus,
           onNavigateBack: () => setState(() => _activeRoute = "dashboard"),
+          backendUrl: _backendUrl,
+          email: email,
+          authToken: _authToken ?? "",
         );
     }
   }
@@ -1265,6 +1278,7 @@ class ScannerScreen extends StatefulWidget {
   final Function(Map<String, dynamic>) onAddManual;
   final String backendUrl;
   final String email;
+  final String authToken;
 
   const ScannerScreen({
     super.key,
@@ -1272,6 +1286,7 @@ class ScannerScreen extends StatefulWidget {
     required this.onAddManual,
     required this.backendUrl,
     required this.email,
+    required this.authToken,
   });
 
   @override
@@ -1295,6 +1310,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
   String _spiceLevel = "none";
 
   final Map<String, Map<String, dynamic>> foodAutocompleteDB = {
+    // ── Fruits ──
     "apple": {"category": "fruits", "shelfLife": 14, "calories": 52, "isCooked": false},
     "banana": {"category": "fruits", "shelfLife": 7, "calories": 89, "isCooked": false},
     "orange": {"category": "fruits", "shelfLife": 10, "calories": 47, "isCooked": false},
@@ -1310,6 +1326,10 @@ class _ScannerScreenState extends State<ScannerScreen> {
     "cherry": {"category": "fruits", "shelfLife": 4, "calories": 50, "isCooked": false},
     "kiwi": {"category": "fruits", "shelfLife": 7, "calories": 61, "isCooked": false},
     "avocado": {"category": "fruits", "shelfLife": 4, "calories": 160, "isCooked": false},
+    "papaya": {"category": "fruits", "shelfLife": 5, "calories": 43, "isCooked": false},
+    "pomegranate": {"category": "fruits", "shelfLife": 14, "calories": 83, "isCooked": false},
+    "guava": {"category": "fruits", "shelfLife": 5, "calories": 68, "isCooked": false},
+    // ── Vegetables ──
     "carrot": {"category": "vegetables", "shelfLife": 21, "calories": 41, "isCooked": false},
     "broccoli": {"category": "vegetables", "shelfLife": 7, "calories": 34, "isCooked": false},
     "spinach": {"category": "vegetables", "shelfLife": 5, "calories": 23, "isCooked": false},
@@ -1321,18 +1341,40 @@ class _ScannerScreenState extends State<ScannerScreen> {
     "lettuce": {"category": "vegetables", "shelfLife": 5, "calories": 15, "isCooked": false},
     "cabbage": {"category": "vegetables", "shelfLife": 14, "calories": 25, "isCooked": false},
     "mushroom": {"category": "vegetables", "shelfLife": 5, "calories": 22, "isCooked": false},
-    "milk": {"category": "packaged food", "shelfLife": 7, "calories": 42, "isCooked": false},
+    "capsicum": {"category": "vegetables", "shelfLife": 7, "calories": 31, "isCooked": false},
+    "cauliflower": {"category": "vegetables", "shelfLife": 7, "calories": 25, "isCooked": false},
+    "peas": {"category": "vegetables", "shelfLife": 3, "calories": 81, "isCooked": false},
+    "corn": {"category": "vegetables", "shelfLife": 3, "calories": 86, "isCooked": false},
+    "pumpkin": {"category": "vegetables", "shelfLife": 90, "calories": 26, "isCooked": false},
+    "eggplant": {"category": "vegetables", "shelfLife": 5, "calories": 25, "isCooked": false},
+    // ── Packaged Food ──
     "cheese": {"category": "packaged food", "shelfLife": 21, "calories": 402, "isCooked": false},
     "yogurt": {"category": "packaged food", "shelfLife": 14, "calories": 59, "isCooked": false},
     "bread": {"category": "packaged food", "shelfLife": 6, "calories": 265, "isCooked": false},
-    "eggs": {"category": "packaged food", "shelfLife": 21, "calories": 155, "isCooked": false},
-    "chicken": {"category": "packaged food", "shelfLife": 3, "calories": 165, "isCooked": false},
-    "beef": {"category": "packaged food", "shelfLife": 3, "calories": 250, "isCooked": false},
-    "fish": {"category": "packaged food", "shelfLife": 2, "calories": 206, "isCooked": false},
-    "rice": {"category": "cooked food", "shelfLife": 1, "calories": 130, "isCooked": true},
-    "pasta": {"category": "cooked food", "shelfLife": 1, "calories": 131, "isCooked": true},
-    "soup": {"category": "cooked food", "shelfLife": 1, "calories": 50, "isCooked": true},
-    "pizza": {"category": "cooked food", "shelfLife": 1, "calories": 266, "isCooked": true}
+    "butter": {"category": "packaged food", "shelfLife": 30, "calories": 717, "isCooked": false},
+    "cereal": {"category": "packaged food", "shelfLife": 180, "calories": 379, "isCooked": false},
+    "chocolate": {"category": "packaged food", "shelfLife": 90, "calories": 546, "isCooked": false},
+    "biscuit": {"category": "packaged food", "shelfLife": 60, "calories": 423, "isCooked": false},
+    // ── Liquids ──
+    "milk": {"category": "liquid", "shelfLife": 7, "calories": 42, "isCooked": false},
+    "juice": {"category": "liquid", "shelfLife": 10, "calories": 50, "isCooked": false},
+    "water": {"category": "liquid", "shelfLife": 365, "calories": 0, "isCooked": false},
+    "coconut_water": {"category": "liquid", "shelfLife": 3, "calories": 19, "isCooked": false},
+    // ── Non-Veg ──
+    "eggs": {"category": "non-veg", "shelfLife": 21, "calories": 155, "isCooked": false},
+    "chicken": {"category": "non-veg", "shelfLife": 3, "calories": 165, "isCooked": false},
+    "beef": {"category": "non-veg", "shelfLife": 3, "calories": 250, "isCooked": false},
+    "fish": {"category": "non-veg", "shelfLife": 2, "calories": 206, "isCooked": false},
+    "mutton": {"category": "non-veg", "shelfLife": 2, "calories": 294, "isCooked": false},
+    "prawn": {"category": "non-veg", "shelfLife": 2, "calories": 99, "isCooked": false},
+    // ── Cooked Food ──
+    "rice": {"category": "cooked food", "shelfLife": 4, "calories": 130, "isCooked": true},
+    "pasta": {"category": "cooked food", "shelfLife": 4, "calories": 131, "isCooked": true},
+    "soup": {"category": "liquid", "shelfLife": 3, "calories": 50, "isCooked": true},
+    "pizza": {"category": "cooked food", "shelfLife": 3, "calories": 266, "isCooked": true},
+    "curry": {"category": "cooked food", "shelfLife": 2, "calories": 180, "isCooked": true},
+    "biryani": {"category": "cooked food", "shelfLife": 2, "calories": 290, "isCooked": true},
+    "sandwich": {"category": "cooked food", "shelfLife": 1, "calories": 250, "isCooked": true},
   };
 
   void _onNameChanged(String val) {
@@ -1392,6 +1434,9 @@ class _ScannerScreenState extends State<ScannerScreen> {
       final uri     = Uri.parse("${widget.backendUrl}/scan");
       final request = http.MultipartRequest("POST", uri);
       request.headers["x-user-email"] = widget.email;
+      if (widget.authToken.isNotEmpty) {
+        request.headers["Authorization"] = "Bearer ${widget.authToken}";
+      }
       request.files.add(await http.MultipartFile.fromPath("image", xFile.path));
 
       final streamed  = await request.send().timeout(const Duration(seconds: 60));
@@ -1481,12 +1526,16 @@ class _ScannerScreenState extends State<ScannerScreen> {
     setState(() => _isScanning = true);
     try {
       final uri = Uri.parse("${widget.backendUrl}/inventory");
+      final saveHeaders = <String, String>{
+        "Content-Type": "application/json",
+        "x-user-email": widget.email,
+      };
+      if (widget.authToken.isNotEmpty) {
+        saveHeaders["Authorization"] = "Bearer ${widget.authToken}";
+      }
       final res = await http.post(
         uri,
-        headers: {
-          "Content-Type": "application/json",
-          "x-user-email": widget.email,
-        },
+        headers: saveHeaders,
         body: jsonEncode(item),
       );
 
@@ -2224,6 +2273,7 @@ class RecipesScreen extends StatefulWidget {
   final Function(Map<String, dynamic>) onUpdatePreferences;
   final String backendUrl;
   final List<dynamic> inventory;
+  final String authToken;
 
   const RecipesScreen({
     super.key,
@@ -2231,6 +2281,7 @@ class RecipesScreen extends StatefulWidget {
     required this.onUpdatePreferences,
     required this.backendUrl,
     required this.inventory,
+    required this.authToken,
   });
 
   @override
@@ -2267,13 +2318,16 @@ class _RecipesScreenState extends State<RecipesScreen> {
       final String email = widget.preferences["email"] as String? ?? "";
       final int servings = widget.preferences["servings"] ?? 2;
       final String mode = widget.preferences["audienceMode"] ?? "Regular";
-      // bust=1 forces the backend to skip its 10-min cache and regenerate fresh recipes
+      final recipeHeaders = <String, String>{
+        "Content-Type": "application/json",
+        "x-user-email": email,
+      };
+      if (widget.authToken.isNotEmpty) {
+        recipeHeaders["Authorization"] = "Bearer ${widget.authToken}";
+      }
       final res = await http.get(
-        Uri.parse("${widget.backendUrl}/recipes?servings=$servings&mode=$mode&bust=1"),
-        headers: {
-          "Content-Type": "application/json",
-          "x-user-email": email,
-        },
+        Uri.parse("${widget.backendUrl}/recipes?servings=$servings&mode=$mode"),
+        headers: recipeHeaders,
       ).timeout(const Duration(seconds: 45));
       final Map<String, dynamic> data = jsonDecode(res.body);
 
@@ -2487,230 +2541,6 @@ class _RecipesScreenState extends State<RecipesScreen> {
   }
 }
 
-
-// ----------------------------------------------------
-// SCREEN 7: COLLABORATIVE CO-OP HOUSEHOLD (4 Screens)
-// ----------------------------------------------------
-class CoOpHouseholdScreen extends StatefulWidget {
-  final String backendUrl;
-  final String userName;
-
-  const CoOpHouseholdScreen({
-    super.key,
-    required this.backendUrl,
-    required this.userName,
-  });
-
-  @override
-  State<CoOpHouseholdScreen> createState() => _CoOpHouseholdScreenState();
-}
-
-class _CoOpHouseholdScreenState extends State<CoOpHouseholdScreen> {
-  Map<String, dynamic>? _household;
-  bool _loading = true;
-  
-  final _joinCtrl = TextEditingController();
-  final _choreCtrl = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    _fetchHousehold();
-  }
-
-  @override
-  void dispose() {
-    _joinCtrl.dispose();
-    _choreCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _fetchHousehold() async {
-    try {
-      final res = await http.get(Uri.parse("${widget.backendUrl}/household")).timeout(const Duration(seconds: 45));
-      final Map<String, dynamic> data = jsonDecode(res.body);
-      if (data["success"] == true) {
-        setState(() {
-          _household = data["household"];
-          _loading = false;
-        });
-      }
-    } catch (e) {
-      setState(() {
-        _household = {
-          "code": "FRIDGE-JOIN-MOCK",
-          "members": ["C. Jasvina", "Dr. Priskilla"],
-          "chores": [
-            {"id": "ch-m-1", "task": "Eat tomatoes before Friday decay", "assignee": "C. Jasvina", "done": false}
-          ],
-          "logs": [
-            {"member": "Dr. Priskilla", "action": "Added", "item": "Lettuce", "timestamp": DateTime.now().toIso8601String()}
-          ]
-        };
-        _loading = false;
-      });
-    }
-  }
-
-  Future<void> _joinGroup() async {
-    if (_joinCtrl.text.isEmpty) return;
-    try {
-      final res = await http.post(
-        Uri.parse("${widget.backendUrl}/household/join"),
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({"code": _joinCtrl.text})
-      );
-      if (res.statusCode == 200) {
-        _joinCtrl.clear();
-        _fetchHousehold();
-      }
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Joined simulated co-op")));
-    }
-  }
-
-  Future<void> _addChore() async {
-    if (_choreCtrl.text.isEmpty) return;
-    try {
-      final res = await http.post(
-        Uri.parse("${widget.backendUrl}/household/chores"),
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({"task": _choreCtrl.text, "assignee": widget.userName})
-      );
-      if (res.statusCode == 200) {
-        _choreCtrl.clear();
-        _fetchHousehold();
-      }
-    } catch (e) {
-      setState(() {
-        final chores = _household!["chores"] as List<dynamic>;
-        chores.add({"id": "c-${DateTime.now().millisecondsSinceEpoch}", "task": _choreCtrl.text, "assignee": widget.userName, "done": false});
-        _choreCtrl.clear();
-      });
-    }
-  }
-
-  Future<void> _toggleChore(String id) async {
-    try {
-      final res = await http.put(Uri.parse("${widget.backendUrl}/household/chores/$id/toggle"));
-      if (res.statusCode == 200) {
-        _fetchHousehold();
-      }
-    } catch (e) {
-      setState(() {
-        final chores = _household!["chores"] as List<dynamic>;
-        final idx = chores.indexWhere((c) => c["id"] == id);
-        if (idx > -1) {
-          chores[idx]["done"] = !chores[idx]["done"];
-        }
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    final members = _household!["members"] as List<dynamic>;
-    final chores = _household!["chores"] as List<dynamic>;
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text("Fridge Collaborative Sharing", style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 16),
-
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.015), borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.white.withValues(alpha: 0.06))),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text("Household invite Code", style: TextStyle(fontSize: 10, color: Colors.grey)),
-                Text(_household!["code"], style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF00E676))),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _joinCtrl,
-                        decoration: const InputDecoration(labelText: "Enter household join code", border: OutlineInputBorder()),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00E676), foregroundColor: Colors.black, minimumSize: const Size(60, 50)),
-                      onPressed: _joinGroup,
-                      child: const Text("Join"),
-                    )
-                  ],
-                )
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          const Text("Fridge Chore Tasks list", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.01), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white.withValues(alpha: 0.05))),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _choreCtrl,
-                        decoration: const InputDecoration(labelText: "New chore (e.g. Eat lettuce)", isDense: true, border: OutlineInputBorder()),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF00E676), foregroundColor: Colors.black),
-                      onPressed: _addChore,
-                      child: const Text("Add"),
-                    )
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: chores.length,
-                  itemBuilder: (c, idx) {
-                    final chore = chores[idx];
-                    final isDone = chore["done"] == true;
-                    return CheckboxListTile(
-                      title: Text(chore["task"], style: TextStyle(decoration: isDone ? TextDecoration.lineThrough : null, fontSize: 13)),
-                      subtitle: Text("Assignee: ${chore["assignee"]}", style: const TextStyle(fontSize: 10, color: Colors.grey)),
-                      value: isDone,
-                      activeColor: const Color(0xFF00E676),
-                      onChanged: (val) => _toggleChore(chore["id"]),
-                    );
-                  },
-                )
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          const Text("Family Members Group", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: members.map((m) => Chip(
-              label: Text(m),
-              avatar: const Icon(Icons.person, size: 16),
-            )).toList(),
-          )
-        ],
-      ),
-    );
-  }
-}
 
 // ----------------------------------------------------
 // SCREEN 8: NEIGHBOR SHARING & DATABASE (4 Screens)
